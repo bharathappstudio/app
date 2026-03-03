@@ -51,16 +51,21 @@ fun HelloWorld() {
     var progress by remember { mutableFloatStateOf(0f) }
     var isDownloading by remember { mutableStateOf(false) }
 
+    // URL and File Name extraction
+    val downloadUrl = "https://gitlab.com/jarvisvbharath11/ECHO-APP/-/raw/app/app/release/app-release.apk?ref_type=heads&inline=false"
+    val realFileName = remember(downloadUrl) {
+        Uri.parse(downloadUrl).path?.substringAfterLast('/') ?: "app-release.apk"
+    }
+
     val backgroundGreen = Color(0xFF66BB6A)
     val white = Color(0xFFFFFFFF)
 
     // AUTO-START TRIGGER
     LaunchedEffect(Unit) {
         if (!isDownloading && downloadId == -1L) {
-            // Check permission first
             if (checkInstallPermission(context)) {
                 isDownloading = true
-                downloadId = startDownload(context, downloadManager)
+                downloadId = startDownload(context, downloadManager, downloadUrl)
             }
         }
     }
@@ -106,17 +111,17 @@ fun HelloWorld() {
             .fillMaxSize()
             .background(backgroundGreen)
     ) {
-        // Main Content Area (Centers your original LoadingIndicator)
+        // Main Content Area
         Box(
             modifier = Modifier
-                .weight(30f)
+                .weight(1f)
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
             LoadingIndicator(color = white)
         }
 
-        // BOTTOM UPDATE UI (Automatically appears during download)
+        // BOTTOM UPDATE UI (Removed "Downloading:" text)
         AnimatedVisibility(visible = isDownloading) {
             Column(
                 modifier = Modifier
@@ -124,12 +129,14 @@ fun HelloWorld() {
                     .padding(horizontal = 24.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                // FIXED LINE: Now only shows File Name + %
                 Text(
-                    text = "Updating Echo: ${(progress * 100).toInt()}%",
+                    text = "$realFileName: ${(progress * 100).toInt()}%",
                     color = white,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     fontFamily = FontFamily.Monospace,
+                    textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 LinearWavyProgressIndicator(
@@ -141,7 +148,7 @@ fun HelloWorld() {
             }
         }
 
-        // Your Original Footer
+        // Footer
         Text(
             text = "UI Was Developing By Bharath",
             fontSize = 12.sp,
@@ -171,14 +178,12 @@ private fun checkInstallPermission(context: Context): Boolean {
     return true
 }
 
-private fun startDownload(context: Context, manager: DownloadManager): Long {
-    val url = "https://gitlab.com/jarvisvbharath11/ECHO-APP/-/raw/app/app/release/app-release.apk?ref_type=heads&inline=false"
+private fun startDownload(context: Context, manager: DownloadManager, url: String): Long {
     val file = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "update.apk")
     if (file.exists()) file.delete()
 
     val request = DownloadManager.Request(Uri.parse(url))
         .setTitle("Echo Update")
-        .setDescription("Downloading new version...")
         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
         .setDestinationUri(Uri.fromFile(file))
 
@@ -196,6 +201,6 @@ private fun installApk(context: Context) {
         }
         context.startActivity(intent)
     } catch (e: Exception) {
-        Toast.makeText(context, "Auto-Install failed: ${e.message}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Install failed", Toast.LENGTH_SHORT).show()
     }
 }
