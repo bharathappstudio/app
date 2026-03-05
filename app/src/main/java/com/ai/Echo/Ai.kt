@@ -266,7 +266,7 @@ class GitHubModelClient(private val apiKey: String) {
 // ======================================================
 @Composable
 fun ChatApp() {
-    val apiKey = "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"
+    val apiKey = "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"
     val aiClient = remember { GitHubModelClient(apiKey) }
 
     Box(Modifier.fillMaxSize()) {
