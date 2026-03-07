@@ -239,7 +239,11 @@ fun EchoTopBar() {
 // ======================================================
 class LocalAiClient {
 
-    private val client = OkHttpClient()
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
+        .writeTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
 
     suspend fun generate(prompt: String): String? = withContext(Dispatchers.IO) {
         try {
@@ -261,7 +265,7 @@ class LocalAiClient {
                 .toRequestBody("application/json".toMediaType())
 
             val request = Request.Builder()
-                .url("http://192.168.1.7:8080/v1/chat/completions")
+                .url("https://unlifting-postpuerperal-mica.ngrok-free.dev/v1/chat/completions")
                 .post(body)
                 .build()
 
@@ -282,6 +286,7 @@ class LocalAiClient {
         }
     }
 }
+
 
 
 // ======================================================
