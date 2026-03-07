@@ -183,7 +183,7 @@ fun UserAvatar(size: Dp = 40.dp, onClick: () -> Unit) {
 fun EchoTopBar() {
     val context = LocalContext.current
 
-    val labels = listOf("Bharath App Studio", "GPT-4 Model")
+    val labels = listOf("Bharath App Studio", "GPT- Model")
     var index by remember { mutableIntStateOf(0) }
     var displayedText by remember { mutableStateOf("") }
 
