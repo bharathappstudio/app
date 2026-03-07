@@ -68,6 +68,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+import com.google.firebase.database.IgnoreExtraProperties
+
 // ======================================================
 // INTERNET CHECK & DATA MODEL
 // ======================================================
@@ -230,53 +232,81 @@ fun EchoTopBar() {
 // ======================================================
 // GITHUB API CLIENT - FIXED FOR GPT-5 (404 & 400 FIX)
 // ======================================================
-class GitHubModelClient(private val apiKey: String) {
+
+
+// ======================================================
+// LOCAL AI CLIENT (LLAMA SERVER)
+// ======================================================
+class LocalAiClient {
+
     private val client = OkHttpClient()
-    suspend fun generate(prompt: String, bitmap: Bitmap?): String? = withContext(Dispatchers.IO) {
+
+    suspend fun generate(prompt: String): String? = withContext(Dispatchers.IO) {
         try {
-            val contentArray = JSONArray().apply {
-                put(JSONObject().apply { put("type", "text"); put("text", prompt.ifBlank { "Explain this image" }) })
-                bitmap?.let {
-                    val stream = ByteArrayOutputStream()
-                    it.compress(Bitmap.CompressFormat.JPEG, 70, stream)
-                    val base64 = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-                    put(JSONObject().apply { put("type", "image_url"); put("image_url", JSONObject().apply { put("url", "data:image/jpeg;base64,$base64") }) })
-                }
+
+            val json = JSONObject().apply {
+                put("model", "local-model")
+                put(
+                    "messages",
+                    JSONArray().put(
+                        JSONObject().apply {
+                            put("role", "user")
+                            put("content", prompt)
+                        }
+                    )
+                )
             }
-            val body = JSONObject().apply {
-                put("messages", JSONArray().put(JSONObject().apply { put("role", "user"); put("content", contentArray) }))
-                put("model", "gpt-4o") // Or your preferred GitHub model
-            }.toString().toRequestBody("application/json".toMediaType())
+
+            val body = json.toString()
+                .toRequestBody("application/json".toMediaType())
 
             val request = Request.Builder()
-                .url("https://models.inference.ai.azure.com/chat/completions")
-                .addHeader("Authorization", "Bearer $apiKey")
-                .post(body).build()
+                .url("http://192.168.1.7:8080/v1/chat/completions")
+                .post(body)
+                .build()
 
             client.newCall(request).execute().use { response ->
-                val json = JSONObject(response.body?.string() ?: "")
-                json.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+
+                val result = response.body?.string() ?: return@use null
+                val jsonResponse = JSONObject(result)
+
+                jsonResponse
+                    .getJSONArray("choices")
+                    .getJSONObject(0)
+                    .getJSONObject("message")
+                    .getString("content")
             }
-        } catch (e: Exception) { "Error: ${e.localizedMessage}" }
+
+        } catch (e: Exception) {
+            "Error: ${e.message}"
+        }
     }
 }
+
 
 // ======================================================
 // CHAT APP ROOT
 // ======================================================
 @Composable
 fun ChatApp() {
-    val apiKey = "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"
-    val aiClient = remember { GitHubModelClient(apiKey) }
+
+    val aiClient = remember { LocalAiClient() }
 
     Box(Modifier.fillMaxSize()) {
+
         Background()
+
         Column(Modifier.fillMaxSize()) {
+
             EchoTopBar()
-            Box(Modifier.weight(1f)) { ChatScreen(aiClient) }
+
+            Box(Modifier.weight(1f)) {
+                ChatScreen(aiClient)
+            }
         }
     }
 }
+
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -296,64 +326,164 @@ fun ContainedLoadingIndicator() {
 // MAIN CHAT SCREEN
 // ======================================================
 @Composable
-fun ChatScreen(aiClient: GitHubModelClient) {
+fun ChatScreen(aiClient: LocalAiClient) {
+
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+
     val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
-    val dbRef = FirebaseDatabase.getInstance().reference.child("users").child(uid).child("chats")
+    val dbRef = FirebaseDatabase.getInstance()
+        .reference.child("users").child(uid).child("chats")
 
     val messages = remember { mutableStateListOf<ChatMessage>() }
+
     var input by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
     var deleteTargetId by remember { mutableStateOf<String?>(null) }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { selectedImageUri = it }
 
+    val imagePicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
+            selectedImageUri = it
+        }
+
+    // Firebase listener
     LaunchedEffect(Unit) {
-        dbRef.orderByChild("timestamp").addValueEventListener(object : ValueEventListener {
-            override fun onDataChange(s: DataSnapshot) {
-                messages.clear()
-                messages.addAll(s.children.mapNotNull { it.getValue(ChatMessage::class.java) })
-            }
-            override fun onCancelled(e: DatabaseError) {}
-        })
+        dbRef.orderByChild("timestamp")
+            .addValueEventListener(object : ValueEventListener {
+
+                override fun onDataChange(snapshot: DataSnapshot) {
+
+                    messages.clear()
+
+                    messages.addAll(
+                        snapshot.children.mapNotNull {
+                            it.getValue(ChatMessage::class.java)
+                        }
+                    )
+                }
+
+                override fun onCancelled(error: DatabaseError) {}
+            })
     }
 
-    LaunchedEffect(messages.size) { if(messages.isNotEmpty()) listState.animateScrollToItem(messages.size-1) }
+    // Auto scroll
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty())
+            listState.animateScrollToItem(messages.size - 1)
+    }
 
+    // ================= SEND MESSAGE =================
     fun send() {
-        if ((input.isBlank() && selectedImageUri == null) || loading || !isInternetAvailable(context)) return
-        val text = input; val uri = selectedImageUri
-        input = ""; selectedImageUri = null
+
+        if ((input.isBlank() && selectedImageUri == null) || loading) return
+
+        val text = input
+        val uri = selectedImageUri
+
+        input = ""
+        selectedImageUri = null
 
         val key = dbRef.push().key ?: return
-        dbRef.child(key).setValue(ChatMessage(key, text, true, uri?.toString(), System.currentTimeMillis()))
+
+        dbRef.child(key).setValue(
+            ChatMessage(
+                key,
+                text,
+                true,
+                uri?.toString(),
+                System.currentTimeMillis()
+            )
+        )
+
         loading = true
 
         scope.launch {
-            val bitmap = uri?.let { context.contentResolver.openInputStream(it).use { s -> BitmapFactory.decodeStream(s) } }
-            val response = aiClient.generate(text, bitmap)
+
+            val response = aiClient.generate(text)
+
             val rKey = dbRef.push().key ?: ""
-            dbRef.child(rKey).setValue(ChatMessage(rKey, response ?: "No response", false, null, System.currentTimeMillis()))
+
+            dbRef.child(rKey).setValue(
+                ChatMessage(
+                    rKey,
+                    response ?: "No response",
+                    false,
+                    null,
+                    System.currentTimeMillis()
+                )
+            )
+
             loading = false
         }
     }
 
-    Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
-        if (messages.isEmpty() && !loading) EmptyChatImage()
+    // ================= UI =================
+    Box(
+        Modifier
+            .fillMaxSize()
+            .imePadding()
+            .navigationBarsPadding()
+    ) {
+
+        if (messages.isEmpty() && !loading)
+            EmptyChatImage()
+
         Column {
-            LazyColumn(Modifier.weight(1f).padding(12.dp), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(messages, key = { it.id }) { msg -> ChatBubble(msg, onLongPress = { deleteTargetId = msg.id }) }
-                if (loading) item { ContainedLoadingIndicator() }
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(12.dp),
+
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+
+                items(messages, key = { it.id }) { msg ->
+
+                    ChatBubble(
+                        msg,
+                        onLongPress = { deleteTargetId = msg.id }
+                    )
+                }
+
+                if (loading) {
+                    item { ContainedLoadingIndicator() }
+                }
             }
+
             if (selectedImageUri != null) {
-                AsyncImage(model = selectedImageUri, contentDescription = null, modifier = Modifier.padding(20.dp, 0.dp, 0.dp, 10.dp).size(80.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, Color.Black.copy(0.08f), RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
+
+                AsyncImage(
+                    model = selectedImageUri,
+                    contentDescription = null,
+
+                    modifier = Modifier
+                        .padding(20.dp, 0.dp, 0.dp, 10.dp)
+                        .size(80.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(
+                            1.dp,
+                            Color.Black.copy(0.08f),
+                            RoundedCornerShape(16.dp)
+                        ),
+
+                    contentScale = ContentScale.Crop
+                )
             }
-            InputBar(text = input, onChange = { input = it }, onSend = { send() }, onImageClick = { imagePicker.launch("image/*") })
+
+            InputBar(
+                text = input,
+                onChange = { input = it },
+                onSend = { send() },
+                onImageClick = { imagePicker.launch("image/*") }
+            )
         }
     }
 }
+
 
 // ======================================================
 // MODERN CHAT BUBBLE
