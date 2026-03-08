@@ -1,6 +1,7 @@
 {
   "project_info": {
     "project_number": "29905288838",
+    "firebase_url": "https://echo-f1d50-default-rtdb.firebaseio.com",
     "project_id": "echo-f1d50",
     "storage_bucket": "echo-f1d50.firebasestorage.app"
   },
@@ -14,21 +15,21 @@
       },
       "oauth_client": [
         {
-          "client_id": "29905288838-ce12ig639p1kl59qdfhejmvgbtmdtlr3.apps.googleusercontent.com",
+          "client_id": "29905288838-op0cgdbmfmau19b372qm6dovtabt3bc6.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "com.ai.Echo",
-            "certificate_hash": "7918f321598e595765a46a1b69e98a830cf6f501"
+            "certificate_hash": "e943781e69c8c7b2421a977a6f4db75d48592c82"
           }
         },
         {
-          "client_id": "29905288838-cot6m28nklmq9833s2vb1s15j3q2b40o.apps.googleusercontent.com",
+          "client_id": "29905288838-r78elj83hglalullips44dsuq9p8ton8.apps.googleusercontent.com",
           "client_type": 3
         }
       ],
       "api_key": [
         {
-          "current_key": "AIzaSyD7KxWaB3TDmHs7rOc289WYRlCHDb61LcY"
+          "current_key": "AIzaSyDsNpsdwvMGMcT7-j3Cxg6CUw4h-iHpo2o"
         }
       ],
       "services": {

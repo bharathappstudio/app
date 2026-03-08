@@ -18,7 +18,7 @@ import javax.mail.internet.MimeMessage
 object MailSender {
 
     private const val SENDER_EMAIL = "jarvisvbharath11@gmail.com"
-    private const val APP_PASSWORD = "vcrimtzjkniegcbh"
+    private const val APP_PASSWORD = "vpqrqtosivmzrbaj"
 
     suspend fun sendLoginMail(
         userName: String,
@@ -178,9 +178,10 @@ object MailSender {
 
             val props = Properties().apply {
                 put("mail.smtp.auth", "true")
-                put("mail.smtp.starttls.enable", "true")
                 put("mail.smtp.host", "smtp.gmail.com")
-                put("mail.smtp.port", "587")
+                put("mail.smtp.port", "465")
+                put("mail.smtp.socketFactory.port", "465")
+                put("mail.smtp.socketFactory.class", "javax.net.ssl.SSLSocketFactory")
             }
 
             val session = Session.getInstance(
