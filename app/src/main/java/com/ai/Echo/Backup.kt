@@ -71,7 +71,6 @@ class DataBackupScreen : ComponentActivity() {
             isAppearanceLightStatusBars = true
             isAppearanceLightNavigationBars = true
         }
-        // Ensure navigation bar contrast is disabled to show background
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
@@ -101,6 +100,9 @@ fun DataBackupUI() {
     var isSyncing by remember { mutableStateOf(false) }
     val logs = remember { mutableStateListOf<String>() }
 
+    // Constants
+    val loadingTime = 3000L
+
     // Load History Logs
     LaunchedEffect(Unit) {
         val prefs = context.getSharedPreferences("backup_prefs", Context.MODE_PRIVATE)
@@ -126,9 +128,8 @@ fun DataBackupUI() {
         }
         isSyncing = true
         scope.launch {
-            // Show indicator for 10 seconds as requested
             val startTime = System.currentTimeMillis()
-            
+
             fetchChats(uid) { chats ->
                 if (chats.isEmpty()) {
                     isSyncing = false
@@ -140,9 +141,9 @@ fun DataBackupUI() {
                     .addOnCompleteListener { task ->
                         scope.launch {
                             val elapsed = System.currentTimeMillis() - startTime
-                            val remaining = 10000L - elapsed
+                            val remaining = loadingTime - elapsed
                             if (remaining > 0) delay(remaining)
-                            
+
                             isSyncing = false
                             if (task.isSuccessful) {
                                 addLog("Cloud Backup Success")
@@ -161,13 +162,13 @@ fun DataBackupUI() {
         isSyncing = true
         scope.launch {
             val startTime = System.currentTimeMillis()
-            
+
             FirebaseDatabase.getInstance().reference.child("users").child(uid).child("cloud_backup")
                 .get()
                 .addOnCompleteListener { task ->
                     scope.launch {
                         val elapsed = System.currentTimeMillis() - startTime
-                        val remaining = 10000L - elapsed
+                        val remaining = loadingTime - elapsed
                         if (remaining > 0) delay(remaining)
 
                         if (task.isSuccessful) {
@@ -231,7 +232,7 @@ fun DataBackupUI() {
                         }
                         scope.launch {
                             val elapsed = System.currentTimeMillis() - startTime
-                            val remaining = 10000L - elapsed
+                            val remaining = loadingTime - elapsed
                             if (remaining > 0) delay(remaining)
                             isSyncing = false
                             addLog("Local Backup Created")
@@ -260,7 +261,7 @@ fun DataBackupUI() {
                         }
                         scope.launch {
                             val elapsed = System.currentTimeMillis() - startTime
-                            val remaining = 10000L - elapsed
+                            val remaining = loadingTime - elapsed
                             if (remaining > 0) delay(remaining)
                             isSyncing = false
                             addLog("Exported to CSV")
@@ -287,15 +288,15 @@ fun DataBackupUI() {
                     val json = reader.readText()
                     val chats = jsonToChats(json)
                     val dbRef = FirebaseDatabase.getInstance().reference.child("users").child(uid).child("chats")
-                    
+
                     chats.forEach { chat ->
                         dbRef.child(chat.id).setValue(chat)
                     }
-                    
+
                     val elapsed = System.currentTimeMillis() - startTime
-                    val remaining = 10000L - elapsed
+                    val remaining = loadingTime - elapsed
                     if (remaining > 0) delay(remaining)
-                    
+
                     isSyncing = false
                     addLog("Data Restored from File")
                     Toast.makeText(context, "Restore Completed", Toast.LENGTH_SHORT).show()
@@ -346,7 +347,7 @@ fun DataBackupUI() {
                         FirebaseDatabase.getInstance().reference.child("users").child(uid).child("chats").removeValue()
                             .addOnSuccessListener {
                                 scope.launch {
-                                    delay(2000)
+                                    delay(loadingTime)
                                     isSyncing = false
                                     addLog("All Data Cleared")
                                     Toast.makeText(context, "All data deleted", Toast.LENGTH_SHORT).show()
