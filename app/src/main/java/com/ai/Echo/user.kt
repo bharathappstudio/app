@@ -27,13 +27,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
 import java.io.File
 
 class EchoActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Enables edge-to-edge drawing
         enableEdgeToEdge()
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+
+        // Ensure navigation bar contrast is disabled to show background
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+
         setContent {
             HelloWorld()
         }
@@ -51,8 +60,7 @@ fun HelloWorld() {
     var progress by remember { mutableFloatStateOf(0f) }
     var isDownloading by remember { mutableStateOf(false) }
 
-    // URL and File Name extraction
-    val downloadUrl = "https://gitlab.com/jarvisvbharath11/ECHO-APP/-/raw/app/app/release/app-release.apk?ref_type=heads&inline=false"
+    val downloadUrl = "https://gitlab.com/jarvisvbharath11/ECHO-APP/-/raw/Echo-offline-llm/app/release/app-release.apk?ref_type=heads&inline=false"
     val realFileName = remember(downloadUrl) {
         Uri.parse(downloadUrl).path?.substringAfterLast('/') ?: "app-release.apk"
     }
@@ -106,60 +114,74 @@ fun HelloWorld() {
 
     val animatedProgress by animateFloatAsState(targetValue = progress, label = "wave")
 
-    Column(
+    // Layout
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(backgroundGreen)
+            .statusBarsPadding() // Keeps top clear of status bar
     ) {
-        // Main Content Area
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentAlignment = Alignment.Center
+        Column(
+            modifier = Modifier.fillMaxSize()
         ) {
-            LoadingIndicator(color = white)
-        }
+            // Main Content Area (Logo/Indicator)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                LoadingIndicator(color = white)
+            }
 
-        // BOTTOM UPDATE UI (Removed "Downloading:" text)
-        AnimatedVisibility(visible = isDownloading) {
+            // Bottom Section: Auto-adjusts for 3-button Nav Bar
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                    .navigationBarsPadding() // FIX: Auto-adjusts for the bottom buttons
+                    .padding(bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // FIXED LINE: Now only shows File Name + %
+                // Progress UI
+                AnimatedVisibility(visible = isDownloading) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "$realFileName: ${(progress * 100).toInt()}%",
+                            color = white,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = FontFamily.Monospace,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        LinearWavyProgressIndicator(
+                            progress = { animatedProgress },
+                            modifier = Modifier.fillMaxWidth().height(12.dp),
+                            color = white,
+                            trackColor = white.copy(alpha = 0.3f)
+                        )
+                    }
+                }
+
+                // Footer Text
                 Text(
-                    text = "$realFileName: ${(progress * 100).toInt()}%",
+                    text = "UI Was Developing By Bharath",
+                    fontSize = 12.sp,
                     color = white,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
                     fontFamily = FontFamily.Monospace,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                LinearWavyProgressIndicator(
-                    progress = { animatedProgress },
-                    modifier = Modifier.fillMaxWidth().height(12.dp),
-                    color = white,
-                    trackColor = white.copy(alpha = 0.3f)
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp)
                 )
             }
         }
-
-        // Footer
-        Text(
-            text = "UI Was Developing By Bharath",
-            fontSize = 12.sp,
-            color = white,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 24.dp, bottom = 32.dp)
-        )
     }
 }
 
