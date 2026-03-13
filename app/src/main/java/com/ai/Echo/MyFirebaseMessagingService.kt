@@ -8,6 +8,8 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.google.firebase.messaging.FirebaseMessaging
@@ -18,10 +20,19 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
-        // 🔥 THIS IS THE ID YOU TYPE INTO THE IMAGE UI
         Log.d(TAG, "REGISTRATION_TOKEN: $token")
 
-        // Auto-subscribe to 'all' topic for all devices logic
+        // Associate token with User ID in Realtime Database if logged in
+        val user = FirebaseAuth.getInstance().currentUser
+        if (user != null) {
+            FirebaseDatabase.getInstance().reference
+                .child("users")
+                .child(user.uid)
+                .child("fcmToken")
+                .setValue(token)
+        }
+
+        // Auto-subscribe to 'all' topic
         FirebaseMessaging.getInstance().subscribeToTopic("all")
     }
 

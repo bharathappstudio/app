@@ -108,6 +108,9 @@ dependencies {
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
+    // ---------------- Location ----------------
+    implementation("com.google.android.gms:play-services-location:21.3.0")
+
     // ---------------- Firebase ----------------
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-auth")
@@ -120,6 +123,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // ✅ ADDED: Core is needed for some 'launch' scopes
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 
     // ---------------- GPT-AI ----------------
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

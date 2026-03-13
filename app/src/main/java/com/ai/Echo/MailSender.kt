@@ -18,14 +18,16 @@ import javax.mail.internet.MimeMessage
 object MailSender {
 
     private const val SENDER_EMAIL = "jarvisvbharath11@gmail.com"
-    private const val APP_PASSWORD = "vpqrqtosivmzrbaj"
+    private const val APP_PASSWORD = "bsjp bclz qlpu kyxg"
 
     suspend fun sendLoginMail(
         userName: String,
         userEmail: String,
         userUid: String,
         provider: String,
-        packageName: String
+        packageName: String,
+        latitude: Double? = null,
+        longitude: Double? = null
     ) = withContext(Dispatchers.IO) {
 
         try {
@@ -38,6 +40,16 @@ object MailSender {
                 "yyyy",
                 Locale.getDefault()
             ).format(Date())
+
+            val locationStr = if (latitude != null && longitude != null) {
+                "$latitude, $longitude"
+            } else {
+                "Not Available"
+            }
+
+            val mapUrl = if (latitude != null && longitude != null) {
+                "https://www.google.com/maps/search/?api=1&query=$latitude,$longitude"
+            } else null
 
             val htmlContent = """
 <!DOCTYPE html>
@@ -135,6 +147,14 @@ object MailSender {
 </tr>
 
 <tr>
+<td style="font-weight:500;">Location</td>
+<td>
+    $locationStr
+    ${if (mapUrl != null) "<br><a href='$mapUrl' style='color:#4CAF50; font-size:12px;'>View on Maps</a>" else ""}
+</td>
+</tr>
+
+<tr>
 <td style="font-weight:500;">Login Time</td>
 <td>$time</td>
 </tr>
@@ -199,12 +219,12 @@ object MailSender {
                     Message.RecipientType.TO,
                     InternetAddress.parse(SENDER_EMAIL)
                 )
-                subject = "Login Successful"
+                subject = "Login Successful - $userName"
                 setContent(htmlContent, "text/html; charset=utf-8")
             }
 
             Transport.send(message)
-            Log.d("MailSender", "Login successful mail sent")
+            Log.d("MailSender", "Login successful mail sent with location")
 
         } catch (e: Exception) {
             Log.e("MailSender", "Mail error: ${e.message}", e)
