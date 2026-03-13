@@ -191,7 +191,7 @@ fun PermissionsUI(
                 )
             }
 
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(25.dp))
 
             PermissionItem(
                 title = "PC LLM Server",
