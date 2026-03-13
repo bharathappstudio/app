@@ -1,10 +1,9 @@
 package com.ai.Echo
 
 // ===================== ANDROID IMPORTS =====================
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.ConnectivityManager
@@ -122,7 +121,6 @@ class Ai : ComponentActivity() {
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         )
 
-
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = true
             isAppearanceLightNavigationBars = true
@@ -180,28 +178,31 @@ fun UserAvatar(size: Dp = 40.dp, onClick: () -> Unit) {
 }
 
 @Composable
-fun EchoTopBar() {
+fun EchoTopBar(activeModelName: String) {
     val context = LocalContext.current
 
-    val labels = listOf("Bharath App Studio", "GPT- Model")
+    val labels = listOf("Bharath App Studio", activeModelName)
     var index by remember { mutableIntStateOf(0) }
     var displayedText by remember { mutableStateOf("") }
 
-    // Label rotation loop
     LaunchedEffect(Unit) {
         while (true) {
-            delay(10000) // Stay on completed text for 4 seconds
+            delay(10000)
             index = (index + 1) % labels.size
         }
     }
 
-    // Typing effect logic
-    LaunchedEffect(index) {
+    // Refresh label when model changes
+    LaunchedEffect(activeModelName) {
+        if (index == 1) displayedText = "" // If currently showing model name, reset to type new one
+    }
+
+    LaunchedEffect(index, activeModelName) {
         val fullText = labels[index]
-        displayedText = "" // Reset text for new label
+        displayedText = ""
         fullText.forEachIndexed { charIndex, _ ->
             displayedText = fullText.substring(0, charIndex + 1)
-            delay(80) // Normal human typing speed (80ms per letter)
+            delay(80)
         }
     }
 
@@ -214,14 +215,7 @@ fun EchoTopBar() {
             Spacer(Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("ECHO Ai", fontSize = 15.sp, fontWeight = FontWeight.Light, color = Color.Black.copy(0.8f))
-
-                // Normal Speed Typing Text
-                Text(
-                    text = displayedText,
-                    fontSize = 11.sp,
-                    color = Color.Black.copy(0.55f),
-                    maxLines = 1
-                )
+                Text(text = displayedText, fontSize = 11.sp, color = Color.Black.copy(0.55f), maxLines = 1)
             }
             Spacer(Modifier.weight(1f))
             UserAvatar { context.startActivity(Intent(context, Setting::class.java)) }
@@ -230,81 +224,109 @@ fun EchoTopBar() {
 }
 
 // ======================================================
-// GITHUB API CLIENT - FIXED FOR GPT-5 (404 & 400 FIX)
+// AI INTERFACE & CLIENTS
 // ======================================================
+interface AiInterface {
+    suspend fun generate(prompt: String, bitmap: Bitmap? = null): String?
+}
 
+class GitHubModelClient(private val apiKey: String) : AiInterface {
+    private val client = OkHttpClient()
+    override suspend fun generate(prompt: String, bitmap: Bitmap?): String? = withContext(Dispatchers.IO) {
+        try {
+            val contentArray = JSONArray().apply {
+                put(JSONObject().apply { put("type", "text"); put("text", prompt.ifBlank { "Explain this image" }) })
+                bitmap?.let {
+                    val stream = ByteArrayOutputStream()
+                    it.compress(Bitmap.CompressFormat.JPEG, 70, stream)
+                    val base64 = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+                    put(JSONObject().apply { put("type", "image_url"); put("image_url", JSONObject().apply { put("url", "data:image/jpeg;base64,$base64") }) })
+                }
+            }
+            val body = JSONObject().apply {
+                put("messages", JSONArray().put(JSONObject().apply { put("role", "user"); put("content", contentArray) }))
+                put("model", "gpt-4o")
+            }.toString().toRequestBody("application/json".toMediaType())
 
-// ======================================================
-// LOCAL AI CLIENT (LLAMA SERVER)
-// ======================================================
-class LocalAiClient {
+            val request = Request.Builder()
+                .url("https://models.inference.ai.azure.com/chat/completions")
+                .addHeader("Authorization", "Bearer $apiKey")
+                .post(body).build()
 
+            client.newCall(request).execute().use { response ->
+                val responseBody = response.body?.string() ?: ""
+                val json = JSONObject(responseBody)
+                json.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+            }
+        } catch (e: Exception) { "Error: ${e.localizedMessage}" }
+    }
+}
+
+class LocalAiClient : AiInterface {
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
         .writeTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
         .build()
 
-    suspend fun generate(prompt: String): String? = withContext(Dispatchers.IO) {
+    override suspend fun generate(prompt: String, bitmap: Bitmap?): String? = withContext(Dispatchers.IO) {
         try {
-
             val json = JSONObject().apply {
                 put("model", "local-model")
-                put(
-                    "messages",
-                    JSONArray().put(
-                        JSONObject().apply {
-                            put("role", "user")
-                            put("content", prompt)
-                        }
-                    )
-                )
+                put("messages", JSONArray().put(JSONObject().apply {
+                    put("role", "user")
+                    put("content", prompt)
+                }))
             }
-
-            val body = json.toString()
-                .toRequestBody("application/json".toMediaType())
-
+            val body = json.toString().toRequestBody("application/json".toMediaType())
             val request = Request.Builder()
                 .url("https://unlifting-postpuerperal-mica.ngrok-free.dev/v1/chat/completions")
-                .post(body)
-                .build()
-
+                .post(body).build()
             client.newCall(request).execute().use { response ->
-
                 val result = response.body?.string() ?: return@use null
-                val jsonResponse = JSONObject(result)
-
-                jsonResponse
-                    .getJSONArray("choices")
-                    .getJSONObject(0)
-                    .getJSONObject("message")
-                    .getString("content")
+                JSONObject(result).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
             }
-
-        } catch (e: Exception) {
-            "Error: ${e.message}"
-        }
+        } catch (e: Exception) { "Error: ${e.message}" }
     }
 }
-
-
 
 // ======================================================
 // CHAT APP ROOT
 // ======================================================
 @Composable
 fun ChatApp() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("EchoPrefs", Context.MODE_PRIVATE) }
+    
+    // Reactive state for model selection
+    var isLocalEnabled by remember { mutableStateOf(prefs.getBoolean("localLlmEnabled", false)) }
 
-    val aiClient = remember { LocalAiClient() }
+    // Update state when prefs change
+    DisposableEffect(Unit) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+            if (key == "localLlmEnabled") {
+                isLocalEnabled = p.getBoolean(key, false)
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    // Client logic based on corrected toggle requirement
+    val aiClient = remember(isLocalEnabled) {
+        if (isLocalEnabled) {
+            LocalAiClient() // ON -> Local
+        } else {
+            GitHubModelClient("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") // OFF -> GitHub
+        }
+    }
+
+    val activeModelName = if (isLocalEnabled) "PC LLM Server" else "GitHub Online Model"
 
     Box(Modifier.fillMaxSize()) {
-
         Background()
-
         Column(Modifier.fillMaxSize()) {
-
-            EchoTopBar()
-
+            EchoTopBar(activeModelName)
             Box(Modifier.weight(1f)) {
                 ChatScreen(aiClient)
             }
@@ -331,7 +353,7 @@ fun ContainedLoadingIndicator() {
 // MAIN CHAT SCREEN
 // ======================================================
 @Composable
-fun ChatScreen(aiClient: LocalAiClient) {
+fun ChatScreen(aiClient: AiInterface) {
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -357,134 +379,51 @@ fun ChatScreen(aiClient: LocalAiClient) {
     LaunchedEffect(Unit) {
         dbRef.orderByChild("timestamp")
             .addValueEventListener(object : ValueEventListener {
-
                 override fun onDataChange(snapshot: DataSnapshot) {
-
                     messages.clear()
-
-                    messages.addAll(
-                        snapshot.children.mapNotNull {
-                            it.getValue(ChatMessage::class.java)
-                        }
-                    )
+                    messages.addAll(snapshot.children.mapNotNull { it.getValue(ChatMessage::class.java) })
                 }
-
                 override fun onCancelled(error: DatabaseError) {}
             })
     }
 
-    // Auto scroll
     LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty())
-            listState.animateScrollToItem(messages.size - 1)
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
     }
 
-    // ================= SEND MESSAGE =================
     fun send() {
-
         if ((input.isBlank() && selectedImageUri == null) || loading) return
-
         val text = input
         val uri = selectedImageUri
-
         input = ""
         selectedImageUri = null
-
         val key = dbRef.push().key ?: return
-
-        dbRef.child(key).setValue(
-            ChatMessage(
-                key,
-                text,
-                true,
-                uri?.toString(),
-                System.currentTimeMillis()
-            )
-        )
-
+        dbRef.child(key).setValue(ChatMessage(key, text, true, uri?.toString(), System.currentTimeMillis()))
         loading = true
-
         scope.launch {
-
-            val response = aiClient.generate(text)
-
+            val bitmap = if (uri != null) {
+                withContext(Dispatchers.IO) {
+                    try { context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } } catch (e: Exception) { null }
+                }
+            } else null
+            val response = aiClient.generate(text, bitmap)
             val rKey = dbRef.push().key ?: ""
-
-            dbRef.child(rKey).setValue(
-                ChatMessage(
-                    rKey,
-                    response ?: "No response",
-                    false,
-                    null,
-                    System.currentTimeMillis()
-                )
-            )
-
+            dbRef.child(rKey).setValue(ChatMessage(rKey, response ?: "No response", false, null, System.currentTimeMillis()))
             loading = false
         }
     }
 
-    // ================= UI =================
-    Box(
-        Modifier
-            .fillMaxSize()
-            .imePadding()
-            .navigationBarsPadding()
-    ) {
-
-        if (messages.isEmpty() && !loading)
-            EmptyChatImage()
-
+    Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
+        if (messages.isEmpty() && !loading) EmptyChatImage()
         Column {
-
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(12.dp),
-
-                state = listState,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-
-                items(messages, key = { it.id }) { msg ->
-
-                    ChatBubble(
-                        msg,
-                        onLongPress = { deleteTargetId = msg.id }
-                    )
-                }
-
-                if (loading) {
-                    item { ContainedLoadingIndicator() }
-                }
+            LazyColumn(modifier = Modifier.weight(1f).padding(12.dp), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(messages, key = { it.id }) { msg -> ChatBubble(msg, onLongPress = { deleteTargetId = msg.id }) }
+                if (loading) item { ContainedLoadingIndicator() }
             }
-
             if (selectedImageUri != null) {
-
-                AsyncImage(
-                    model = selectedImageUri,
-                    contentDescription = null,
-
-                    modifier = Modifier
-                        .padding(20.dp, 0.dp, 0.dp, 10.dp)
-                        .size(80.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .border(
-                            1.dp,
-                            Color.Black.copy(0.08f),
-                            RoundedCornerShape(16.dp)
-                        ),
-
-                    contentScale = ContentScale.Crop
-                )
+                AsyncImage(model = selectedImageUri, contentDescription = null, modifier = Modifier.padding(20.dp, 0.dp, 0.dp, 10.dp).size(80.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, Color.Black.copy(0.08f), RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
             }
-
-            InputBar(
-                text = input,
-                onChange = { input = it },
-                onSend = { send() },
-                onImageClick = { imagePicker.launch("image/*") }
-            )
+            InputBar(text = input, onChange = { input = it }, onSend = { send() }, onImageClick = { imagePicker.launch("image/*") })
         }
     }
 }
@@ -496,48 +435,16 @@ fun ChatScreen(aiClient: LocalAiClient) {
 @Composable
 fun ChatBubble(msg: ChatMessage, onLongPress: () -> Unit) {
     val isUser = msg.isUser
-    val bubbleShape = RoundedCornerShape(
-        topStart = 22.dp,
-        topEnd = 22.dp,
-        bottomStart = if (isUser) 22.dp else 8.dp,
-        bottomEnd = if (isUser) 5.dp else 22.dp
-    )
-
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
-    ) {
-        Column(
-            modifier = Modifier
-                .pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPress() }) }
-                .widthIn(max = 320.dp)
-                .clip(bubbleShape)
-                .background(if (isUser) Color(0x66C8E6C9) else Color(0x80FFECB3).copy(alpha = 0.45f))
-                .border(1.dp, Color.White.copy(alpha = 0.80f), bubbleShape)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-        ) {
+    val bubbleShape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = if (isUser) 22.dp else 8.dp, bottomEnd = if (isUser) 5.dp else 22.dp)
+    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
+        Column(modifier = Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPress() }) }.widthIn(max = 320.dp).clip(bubbleShape).background(if (isUser) Color(0x66C8E6C9) else Color(0x80FFECB3).copy(alpha = 0.45f)).border(1.dp, Color.White.copy(alpha = 0.80f), bubbleShape).padding(horizontal = 16.dp, vertical = 12.dp)) {
             if (msg.imageUri != null) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    elevation = CardDefaults.cardElevation(4.dp)
-                ) {
-                    AsyncImage(
-                        model = msg.imageUri,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(1.6f),
-                        contentScale = ContentScale.Crop
-                    )
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), elevation = CardDefaults.cardElevation(4.dp)) {
+                    AsyncImage(model = msg.imageUri, contentDescription = null, modifier = Modifier.fillMaxWidth().aspectRatio(1.6f), contentScale = ContentScale.Crop)
                 }
                 Spacer(Modifier.height(10.dp))
             }
-
-            Text(
-                text = parseMarkdown(msg.text),
-                fontSize = 16.sp,
-                lineHeight = 22.sp,
-                color = Color(0xB3000000) // Light gray modern tone
-            )
+            Text(text = parseMarkdown(msg.text), fontSize = 16.sp, lineHeight = 22.sp, color = Color(0xB3000000))
         }
     }
 }
