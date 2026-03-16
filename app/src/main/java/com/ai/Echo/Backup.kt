@@ -48,7 +48,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 // --- MODERN M3 REFINED PALETTE ---
-val ScreenBg = Color(0xFFC8E6C9)
+val ScreenBg = Color(0xFFFFF8E1)
 val CardPeach = Color(0x80FFECB3)
 val AccentBrown = Color(0xFF8D5B41)
 val TextDark = Color(0xCC2D2724)
