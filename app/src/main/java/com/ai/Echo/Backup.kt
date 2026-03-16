@@ -12,8 +12,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -27,11 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -45,7 +39,6 @@ import com.google.android.gms.common.api.ApiException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.database.FirebaseDatabase
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -97,11 +90,7 @@ fun DataBackupUI() {
     // State for Dialogs
     var showHistory by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
-    var isSyncing by remember { mutableStateOf(false) }
     val logs = remember { mutableStateListOf<String>() }
-
-    // Constants
-    val loadingTime = 3000L
 
     // Load History Logs
     LaunchedEffect(Unit) {
@@ -126,70 +115,45 @@ fun DataBackupUI() {
             Toast.makeText(context, "Sign in first", Toast.LENGTH_SHORT).show()
             return
         }
-        isSyncing = true
-        scope.launch {
-            val startTime = System.currentTimeMillis()
-
-            fetchChats(uid) { chats ->
-                if (chats.isEmpty()) {
-                    isSyncing = false
-                    Toast.makeText(context, "No data to backup", Toast.LENGTH_SHORT).show()
-                    return@fetchChats
-                }
-                FirebaseDatabase.getInstance().reference.child("users").child(uid).child("cloud_backup")
-                    .setValue(chats)
-                    .addOnCompleteListener { task ->
-                        scope.launch {
-                            val elapsed = System.currentTimeMillis() - startTime
-                            val remaining = loadingTime - elapsed
-                            if (remaining > 0) delay(remaining)
-
-                            isSyncing = false
-                            if (task.isSuccessful) {
-                                addLog("Cloud Backup Success")
-                                Toast.makeText(context, "Synced to Google Cloud", Toast.LENGTH_SHORT).show()
-                            } else {
-                                Toast.makeText(context, "Sync Failed", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
+        fetchChats(uid) { chats ->
+            if (chats.isEmpty()) {
+                Toast.makeText(context, "No data to backup", Toast.LENGTH_SHORT).show()
+                return@fetchChats
             }
+            FirebaseDatabase.getInstance().reference.child("users").child(uid).child("cloud_backup")
+                .setValue(chats)
+                .addOnCompleteListener { task ->
+                    if (task.isSuccessful) {
+                        addLog("Cloud Backup Success")
+                        Toast.makeText(context, "Synced to Google Cloud", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Sync Failed", Toast.LENGTH_SHORT).show()
+                    }
+                }
         }
     }
 
     fun restoreFromCloud() {
         if (uid == null) return
-        isSyncing = true
-        scope.launch {
-            val startTime = System.currentTimeMillis()
-
-            FirebaseDatabase.getInstance().reference.child("users").child(uid).child("cloud_backup")
-                .get()
-                .addOnCompleteListener { task ->
-                    scope.launch {
-                        val elapsed = System.currentTimeMillis() - startTime
-                        val remaining = loadingTime - elapsed
-                        if (remaining > 0) delay(remaining)
-
-                        if (task.isSuccessful) {
-                            val list = task.result.children.mapNotNull { it.getValue(ChatMessage::class.java) }
-                            if (list.isNotEmpty()) {
-                                FirebaseDatabase.getInstance().reference.child("users").child(uid).child("chats")
-                                    .setValue(list)
-                                    .addOnSuccessListener {
-                                        addLog("Restore from Cloud Success")
-                                        Toast.makeText(context, "Data restored from cloud", Toast.LENGTH_SHORT).show()
-                                    }
-                            } else {
-                                Toast.makeText(context, "No cloud backup found", Toast.LENGTH_SHORT).show()
+        FirebaseDatabase.getInstance().reference.child("users").child(uid).child("cloud_backup")
+            .get()
+            .addOnCompleteListener { task ->
+                if (task.isSuccessful) {
+                    val list = task.result.children.mapNotNull { it.getValue(ChatMessage::class.java) }
+                    if (list.isNotEmpty()) {
+                        FirebaseDatabase.getInstance().reference.child("users").child(uid).child("chats")
+                            .setValue(list)
+                            .addOnSuccessListener {
+                                addLog("Restore from Cloud Success")
+                                Toast.makeText(context, "Data restored from cloud", Toast.LENGTH_SHORT).show()
                             }
-                        } else {
-                            Toast.makeText(context, "Restore Failed", Toast.LENGTH_SHORT).show()
-                        }
-                        isSyncing = false
+                    } else {
+                        Toast.makeText(context, "No cloud backup found", Toast.LENGTH_SHORT).show()
                     }
+                } else {
+                    Toast.makeText(context, "Restore Failed", Toast.LENGTH_SHORT).show()
                 }
-        }
+            }
     }
 
     // --- GOOGLE SIGN IN LAUNCHER ---
@@ -221,25 +185,16 @@ fun DataBackupUI() {
     val createBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let {
             if (uid == null) return@let
-            isSyncing = true
             scope.launch {
-                val startTime = System.currentTimeMillis()
                 fetchChats(uid) { chats ->
                     try {
                         val json = chatsToJson(chats)
                         context.contentResolver.openOutputStream(it)?.use { out ->
                             out.write(json.toByteArray())
                         }
-                        scope.launch {
-                            val elapsed = System.currentTimeMillis() - startTime
-                            val remaining = loadingTime - elapsed
-                            if (remaining > 0) delay(remaining)
-                            isSyncing = false
-                            addLog("Local Backup Created")
-                            Toast.makeText(context, "Backup Saved Successfully", Toast.LENGTH_SHORT).show()
-                        }
+                        addLog("Local Backup Created")
+                        Toast.makeText(context, "Backup Saved Successfully", Toast.LENGTH_SHORT).show()
                     } catch (e: Exception) {
-                        isSyncing = false
                         Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -250,25 +205,16 @@ fun DataBackupUI() {
     val exportCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         uri?.let {
             if (uid == null) return@let
-            isSyncing = true
             scope.launch {
-                val startTime = System.currentTimeMillis()
                 fetchChats(uid) { chats ->
                     try {
                         val csv = chatsToCsv(chats)
                         context.contentResolver.openOutputStream(it)?.use { out ->
                             out.write(csv.toByteArray())
                         }
-                        scope.launch {
-                            val elapsed = System.currentTimeMillis() - startTime
-                            val remaining = loadingTime - elapsed
-                            if (remaining > 0) delay(remaining)
-                            isSyncing = false
-                            addLog("Exported to CSV")
-                            Toast.makeText(context, "CSV Exported Successfully", Toast.LENGTH_SHORT).show()
-                        }
+                        addLog("Exported to CSV")
+                        Toast.makeText(context, "CSV Exported Successfully", Toast.LENGTH_SHORT).show()
                     } catch (e: Exception) {
-                        isSyncing = false
                         Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -279,9 +225,7 @@ fun DataBackupUI() {
     val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let {
             if (uid == null) return@let
-            isSyncing = true
             scope.launch {
-                val startTime = System.currentTimeMillis()
                 try {
                     val inputStream = context.contentResolver.openInputStream(it)
                     val reader = BufferedReader(InputStreamReader(inputStream))
@@ -293,15 +237,9 @@ fun DataBackupUI() {
                         dbRef.child(chat.id).setValue(chat)
                     }
 
-                    val elapsed = System.currentTimeMillis() - startTime
-                    val remaining = loadingTime - elapsed
-                    if (remaining > 0) delay(remaining)
-
-                    isSyncing = false
                     addLog("Data Restored from File")
                     Toast.makeText(context, "Restore Completed", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
-                    isSyncing = false
                     Toast.makeText(context, "Restore Failed: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             }
@@ -343,16 +281,11 @@ fun DataBackupUI() {
             confirmButton = {
                 TextButton(onClick = {
                     if (uid != null) {
-                        isSyncing = true
                         FirebaseDatabase.getInstance().reference.child("users").child(uid).child("chats").removeValue()
                             .addOnSuccessListener {
-                                scope.launch {
-                                    delay(loadingTime)
-                                    isSyncing = false
-                                    addLog("All Data Cleared")
-                                    Toast.makeText(context, "All data deleted", Toast.LENGTH_SHORT).show()
-                                    showClearConfirm = false
-                                }
+                                addLog("All Data Cleared")
+                                Toast.makeText(context, "All data deleted", Toast.LENGTH_SHORT).show()
+                                showClearConfirm = false
                             }
                     }
                 }) {
@@ -486,35 +419,6 @@ fun DataBackupUI() {
             }
 
             Spacer(modifier = Modifier.height(100.dp))
-        }
-
-        if (isSyncing) {
-            val colors = listOf(Color(0xFFFFC107), Color(0xFFF44336), Color(0xFF4CAF50))
-            var idx by remember { mutableIntStateOf(0) }
-            LaunchedEffect(Unit) { while(true) { delay(800); idx = (idx + 1) % colors.size } }
-            val animColor by animateColorAsState(colors[idx], tween(600), label = "loadingColor")
-
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(0.15f))
-                    .clickable(enabled = false) {},
-                contentAlignment = Alignment.Center
-            ) {
-                Card(
-                    shape = RoundedCornerShape(100.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    elevation = CardDefaults.cardElevation(8.dp)
-                ) {
-                    LoadingIndicator(
-                        modifier = Modifier.size(40.dp).graphicsLayer(alpha = 0.99f).drawWithContent {
-                            drawContent()
-                            drawCircle(animColor, 3.dp.toPx())
-                        },
-                        color = animColor
-                    )
-                }
-            }
         }
     }
 }
